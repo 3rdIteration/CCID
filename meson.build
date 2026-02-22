@@ -47,16 +47,19 @@ dyn_lib_ext = '.so'
 
 pcsc_dep = dependency('libpcsclite')
 pcsc_cflags = pcsc_dep.partial_dependency(compile_args : true)
-libusb_dep = dependency('libusb-1.0')
 zlib_dep = dependency('zlib')
 threads_dep = dependency('threads')
+usb_enabled = get_option('usb')
+libusb_dep = dependency('libusb-1.0', required : usb_enabled)
 
 r = run_command('uname', check: true)
 pcsc_arch = r.stdout().strip()
 if pcsc_arch == 'Darwin'
   pcsc_arch = 'MacOS'
   dyn_lib_ext = '.dylib'
-  libusb_dep = dependency('libusb-1.0', static : true)
+  if usb_enabled
+    libusb_dep = dependency('libusb-1.0', static : true)
+  endif
 endif
 
 # flex generator
@@ -67,36 +70,38 @@ gen_flex = generator(find_program('flex'),
 conf_data.set_quoted('PCSCLITE_HP_DROPDIR', pcsc_dep.get_variable('usbdropdir'))
 conf_data.set_quoted('BUNDLE', bundle_id)
 
-# libccid
-libccid_src = [
-  'src/ccid.c',
-  'src/ccid_usb.c',
-  'src/commands.c',
-  'src/ifdhandler.c',
-  'src/simclist.c',
-  'src/strlcpy.c',
-  'src/sys_unix.c',
-  'src/utils.c',
-  'src/openct/buffer.c',
-  'src/openct/checksum.c',
-  'src/openct/proto-t1.c',
-  'src/towitoko/atr.c',
-  'src/towitoko/pps.c',
-  ]
 gen_src = gen_flex.process('src/tokenparser.l')
-libccid_src += gen_src
-if not get_option('pcsclite')
-  libccid_src += 'src/debug.c'
-endif
+if usb_enabled
+  # libccid
+  libccid_src = [
+    'src/ccid.c',
+    'src/ccid_usb.c',
+    'src/commands.c',
+    'src/ifdhandler.c',
+    'src/simclist.c',
+    'src/strlcpy.c',
+    'src/sys_unix.c',
+    'src/utils.c',
+    'src/openct/buffer.c',
+    'src/openct/checksum.c',
+    'src/openct/proto-t1.c',
+    'src/towitoko/atr.c',
+    'src/towitoko/pps.c',
+    ]
+  libccid_src += gen_src
+  if not get_option('pcsclite')
+    libccid_src += 'src/debug.c'
+  endif
 
-library('ccid',
-  libccid_src,
-  c_args : ['-DSIMCLIST_NO_DUMPRESTORE'],
-  override_options : ['b_lundef=false'],
-  include_directories : ['src'],
-  dependencies : [libusb_dep, pcsc_cflags],
-  install : true,
-  install_dir : join_paths(pcsc_dep.get_variable('usbdropdir'), bundle_id, 'Contents', pcsc_arch))
+  library('ccid',
+    libccid_src,
+    c_args : ['-DSIMCLIST_NO_DUMPRESTORE'],
+    override_options : ['b_lundef=false'],
+    include_directories : ['src'],
+    dependencies : [libusb_dep, pcsc_cflags],
+    install : true,
+    install_dir : join_paths(pcsc_dep.get_variable('usbdropdir'), bundle_id, 'Contents', pcsc_arch))
+endif
 
 if get_option('serial')
 # libccidtwin
@@ -138,22 +143,24 @@ configure_file(output : 'libccidtwin',
   configuration : conf_data)
 endif
 
-# parse
-parse_src = [
-  'src/parse.c',
-  'src/debug.c',
-  'src/ccid_usb.c',
-  'src/sys_unix.c',
-  'src/strlcpy.c',
-  'src/simclist.c',
-  ]
-parse_src += gen_src
+if usb_enabled
+  # parse
+  parse_src = [
+    'src/parse.c',
+    'src/debug.c',
+    'src/ccid_usb.c',
+    'src/sys_unix.c',
+    'src/strlcpy.c',
+    'src/simclist.c',
+    ]
+  parse_src += gen_src
 
-executable('parse',
-  parse_src,
-  include_directories : ['src'],
-  dependencies : [libusb_dep, pcsc_cflags, zlib_dep, threads_dep],
-  )
+  executable('parse',
+    parse_src,
+    include_directories : ['src'],
+    dependencies : [libusb_dep, pcsc_cflags, zlib_dep, threads_dep],
+    )
+endif
 
 if get_option('enable-extras')
   # examples scardcontrol
@@ -167,10 +174,12 @@ if get_option('enable-extras')
     )
 
   # contrib Kobil_mIDentity_switch
-  executable('Kobil_mIDentity_switch',
-    'contrib/Kobil_mIDentity_switch/Kobil_mIDentity_switch.c',
-    dependencies : [libusb_dep],
-    )
+  if usb_enabled
+    executable('Kobil_mIDentity_switch',
+      'contrib/Kobil_mIDentity_switch/Kobil_mIDentity_switch.c',
+      dependencies : [libusb_dep],
+      )
+  endif
 
   # contrib RSA_SecurID_getpasswd
   executable('RSA_SecurID_getpasswd',
@@ -193,14 +202,16 @@ endif
 if extra_bundle_id != ''
   command += '--extra_bundle_id=.' + extra_bundle_id
 endif
-custom_target('Info.plist',
-  output : 'Info.plist',
-  input : 'src/Info.plist.src',
-  build_by_default : true,
-  capture : true,
-  command : command,
-  install : true,
-  install_dir : join_paths(pcsc_dep.get_variable('usbdropdir'), bundle_id, 'Contents'))
+if usb_enabled
+  custom_target('Info.plist',
+    output : 'Info.plist',
+    input : 'src/Info.plist.src',
+    build_by_default : true,
+    capture : true,
+    command : command,
+    install : true,
+    install_dir : join_paths(pcsc_dep.get_variable('usbdropdir'), bundle_id, 'Contents'))
+endif
 
 # generate config.h
 configure_file(output : 'config.h',

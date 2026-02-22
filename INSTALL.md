@@ -47,6 +47,14 @@ cd builddir
 meson compile
 ```
 
+To disable USB/libusb support (and build only serial targets), use:
+
+```
+meson setup builddir -Dusb=false -Dserial=true
+cd builddir
+meson compile
+```
+
 configuring the driver for the serial reader
 --------------------------------------------
 
